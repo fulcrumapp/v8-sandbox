@@ -359,4 +359,33 @@ describe('Socket IPC framing', () => {
     assert.match(body.result.error.message, /IPC response exceeds maximum size/);
     sock.shutdown();
   });
+
+  it('cancels callback and returns error frame when host response fails JSON serialization', () => {
+    const rawSocket = makeMockSocket();
+    let cancelled = false;
+    const fakeSandbox: any = {
+      worker: {},
+      debug: false,
+      cancel() {
+        cancelled = true;
+      },
+      dispatch(_messageId: number, _invocation: any, { respond }: any) {
+        const circular: any = {};
+        circular.self = circular;
+        respond(circular);
+      },
+    };
+
+    const sock = new Socket(rawSocket, fakeSandbox);
+    const frame = encodeFrame(1, 9, JSON.stringify({ name: 'circ', args: [] }));
+    rawSocket.emit('data', frame);
+
+    assert.equal(cancelled, true);
+    assert.equal(rawSocket.written.length, 1);
+    const len = rawSocket.written[0].readInt32BE(0);
+    const body = JSON.parse(rawSocket.written[0].subarray(4, 4 + len).toString('utf8'));
+    assert.equal(body.result.error.name, 'Error');
+    assert.match(body.result.error.message, /circular/i);
+    sock.shutdown();
+  });
 });

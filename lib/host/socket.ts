@@ -98,6 +98,9 @@ export default class Socket {
         try {
           string = JSON.stringify({ result: result ?? { value: undefined } });
         } catch (serializationError) {
+          if (cancel) {
+            cancel();
+          }
           string = JSON.stringify({
             result: {
               error: {

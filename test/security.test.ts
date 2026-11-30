@@ -931,5 +931,28 @@ describe('v8-sandbox security', () => {
         await sandbox.shutdown();
       }
     });
+
+    it('installs all globals safely even when globals include Object or global keys', async () => {
+      const sandbox = new Sandbox();
+      try {
+        const res1 = await sandbox.execute({
+          code: 'setResult({ value: { input, objectVal: Object } });',
+          globals: { Object: null, input: 42 },
+          timeout: 3000,
+        });
+        assert.equal(res1.error, undefined);
+        assert.deepEqual(res1.value, { input: 42, objectVal: null });
+
+        const res2 = await sandbox.execute({
+          code: 'setResult({ value: { input, replacedGlobal: global } });',
+          globals: { global: {}, input: 42 },
+          timeout: 3000,
+        });
+        assert.equal(res2.error, undefined);
+        assert.deepEqual(res2.value, { input: 42, replacedGlobal: {} });
+      } finally {
+        await sandbox.shutdown();
+      }
+    });
   });
 });

@@ -75,8 +75,8 @@ export default class Worker {
         'defineAsync',
       ]);
       this._execute(
-        `(() => { const _r = new Set(${reserved}); const _g = JSON.parse(${JSON.stringify(globals)}); `
-        + 'for (const _k of Object.keys(_g)) { if (!_r.has(_k)) { Object.defineProperty(global, _k, { value: _g[_k], writable: true, enumerable: true, configurable: true }); } } })();',
+        `(() => { const _target = global; const _defineProperty = Object.defineProperty; const _r = new Set(${reserved}); const _g = JSON.parse(${JSON.stringify(globals)}); `
+        + 'for (const _k of Object.keys(_g)) { if (!_r.has(_k)) { _defineProperty(_target, _k, { value: _g[_k], writable: true, enumerable: true, configurable: true }); } } })();',
       );
     }
 
