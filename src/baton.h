@@ -1,19 +1,19 @@
 #ifndef __BATON_H__
 #define __BATON_H__
 
-#include <nan.h>
+#include <atomic>
+#include <memory>
+#include <v8.h>
 
-using namespace v8;
+typedef std::shared_ptr<v8::Global<v8::Function>> PersistentCallback;
 
-typedef std::shared_ptr<Nan::Persistent<Function>> PersistentCallback;
-
-extern int nextBatonID;
+extern std::atomic<int> nextBatonID;
 
 template<class T>
 class Baton {
 public:
   Baton(T *object, PersistentCallback callback)
-    : id(++nextBatonID),
+    : id(nextBatonID.fetch_add(1, std::memory_order_relaxed) + 1),
       instance(object),
       callback(callback)
   {}
