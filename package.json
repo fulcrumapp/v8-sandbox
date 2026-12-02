@@ -1,6 +1,6 @@
 {
   "name": "@fulcrumapp/v8-sandbox",
-  "version": "3.2.14",
+  "version": "3.2.15",
   "description": "V8 Sandbox",
   "homepage": "http://github.com/fulcrumapp/v8-sandbox",
   "main": "dist/index.js",
@@ -47,6 +47,9 @@
   "dependencies": {
     "axios": "^1.21.1",
     "signal-exit": "^4.1.0"
+  },
+  "resolutions": {
+    "cross-spawn": "^7.1.0"
   },
   "keywords": [
     "sandbox",
