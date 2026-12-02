@@ -954,5 +954,80 @@ describe('v8-sandbox security', () => {
         await sandbox.shutdown();
       }
     });
+
+    it('preserves custom enumerable host error metadata while stripping stack when debug is false', async () => {
+      const sandbox = new Sandbox({ require: REQUIRE_EXTRA, debug: false });
+      try {
+        const direct = await sandbox.execute({
+          code: `
+            try {
+              failWithObject({ code: 'E_CUSTOM', message: 'custom failure', detail: 42 });
+            } catch (err) {
+              setResult({ error: err });
+            }
+          `,
+          timeout: 3000,
+        });
+
+        assert.ok(direct.error);
+        assert.equal(direct.error.code, 'E_CUSTOM');
+        assert.equal((direct.error as any).detail, 42);
+        assert.equal(direct.error.isHost, true);
+        assert.equal(direct.error.stack, undefined);
+
+        const withMessage = await sandbox.execute({
+          code: `
+            try {
+              failWithObject({ code: 'E_CUSTOM', message: 'custom failure', detail: 42 });
+            } catch (err) {
+              setResult({ error: { ...err, message: err.message, stack: 'secret-stack' } });
+            }
+          `,
+          timeout: 3000,
+        });
+
+        assert.ok(withMessage.error);
+        assert.equal(withMessage.error.message, 'custom failure');
+        assert.equal(withMessage.error.code, 'E_CUSTOM');
+        assert.equal((withMessage.error as any).detail, 42);
+        assert.equal(withMessage.error.isHost, true);
+        assert.equal(withMessage.error.stack, undefined);
+      } finally {
+        await sandbox.shutdown();
+      }
+    });
+
+    it('updates writable non-configurable template globals while preserving their descriptor flags', async () => {
+      const sandbox = new Sandbox({
+        template: 'Object.defineProperty(global, "input", { value: 0, writable: true, enumerable: false, configurable: false });',
+      });
+      try {
+        const { value, error } = await sandbox.execute({
+          code: `
+            const desc = Object.getOwnPropertyDescriptor(global, 'input');
+            setResult({
+              value: {
+                input,
+                writable: desc.writable,
+                enumerable: desc.enumerable,
+                configurable: desc.configurable,
+              },
+            });
+          `,
+          globals: { input: 42 },
+          timeout: 3000,
+        });
+
+        assert.equal(error, undefined);
+        assert.deepEqual(value, {
+          input: 42,
+          writable: true,
+          enumerable: false,
+          configurable: false,
+        });
+      } finally {
+        await sandbox.shutdown();
+      }
+    });
   });
 });

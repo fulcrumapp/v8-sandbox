@@ -495,12 +495,13 @@ export default class Sandbox {
     if (rawResult?.error?.isHost && !this.debug) {
       const err = rawResult.error;
       const sanitized: Record<string, any> = {
+        ...err,
         name: err.name,
         message: err.message,
         isHost: true,
         ...(err.isTimeout ? { isTimeout: true } : {}),
-        ...(err.code ? { code: err.code } : {}),
       };
+      delete sanitized.stack;
       finishResult = { ...rawResult, error: sanitized };
     }
 
