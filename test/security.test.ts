@@ -1029,5 +1029,44 @@ describe('v8-sandbox security', () => {
         await sandbox.shutdown();
       }
     });
+
+    it('invokes setters on existing non-configurable template accessor globals without redefining them', async () => {
+      const sandbox = new Sandbox({
+        template: `
+          let stored = 0;
+          Object.defineProperty(global, 'input', {
+            get() { return stored; },
+            set(v) { stored = v * 2; },
+          });
+        `,
+      });
+      try {
+        const { value, error } = await sandbox.execute({
+          code: `
+            const desc = Object.getOwnPropertyDescriptor(global, 'input');
+            setResult({
+              value: {
+                input,
+                hasGetter: typeof desc.get === 'function',
+                hasSetter: typeof desc.set === 'function',
+                configurable: desc.configurable,
+              },
+            });
+          `,
+          globals: { input: 21 },
+          timeout: 3000,
+        });
+
+        assert.equal(error, undefined);
+        assert.deepEqual(value, {
+          input: 42,
+          hasGetter: true,
+          hasSetter: true,
+          configurable: false,
+        });
+      } finally {
+        await sandbox.shutdown();
+      }
+    });
   });
 });
