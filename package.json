@@ -1,6 +1,6 @@
 {
   "name": "@fulcrumapp/v8-sandbox",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "V8 Sandbox",
   "homepage": "http://github.com/fulcrumapp/v8-sandbox",
   "main": "dist/index.js",
