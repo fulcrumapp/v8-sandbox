@@ -7,7 +7,9 @@ const {
   getLibc,
   getTargetName,
   getPrebuildPath,
+  getSourceBuildMarkerPath,
   getAddonCandidates,
+  resolveNativeSandbox,
   loadNativeSandbox,
 } = require('../../scripts/native.cjs');
 const { runInstall } = require('../../scripts/install.cjs');
@@ -103,14 +105,60 @@ test('loadNativeSandbox tries prebuild, then build/Release, then build/Debug', (
   );
 });
 
-test('runInstall skips node-gyp when matching prebuild loads cleanly', () => {
+test('resolveNativeSandbox prefers source build when target marker exists', () => {
+  const root = '/pkg';
+  const targetName = 'darwin-arm64-node-147';
+  const prebuild = getPrebuildPath(root, targetName);
+  const marker = getSourceBuildMarkerPath(root, targetName);
+  const release = path.join(root, 'build', 'Release', 'sandbox.node');
+  const debug = path.join(root, 'build', 'Debug', 'sandbox.node');
+  const PrebuiltSandbox = function Prebuilt() {};
+  const ReleaseSandbox = function Release() {};
+
+  assert.deepEqual(
+    getAddonCandidates(root, { targetName, existsSync: (p) => p === marker }),
+    [release, debug, prebuild],
+  );
+
+  // Marker for another target does not override this target's prebuild
+  const otherMarker = getSourceBuildMarkerPath(root, 'linux-x64-glibc-node-137');
+  assert.deepEqual(
+    getAddonCandidates(root, { targetName, existsSync: (p) => p === otherMarker }),
+    [prebuild, release, debug],
+  );
+
+  const resolved = resolveNativeSandbox(root, {
+    targetName,
+    existsSync: (p) => p === marker || p === prebuild || p === release,
+    requireFn: (p) => ({ Sandbox: p === prebuild ? PrebuiltSandbox : ReleaseSandbox }),
+  });
+  assert.equal(resolved.path, release);
+  assert.equal(resolved.addon, ReleaseSandbox);
+
+  // If the source build fails to load, falls back to the shipped prebuild
+  const fallback = resolveNativeSandbox(root, {
+    targetName,
+    existsSync: (p) => p === marker || p === prebuild || p === release,
+    requireFn: (p) => {
+      if (p === release) throw new Error('broken source build');
+      return { Sandbox: PrebuiltSandbox };
+    },
+  });
+  assert.equal(fallback.path, prebuild);
+  assert.equal(fallback.addon, PrebuiltSandbox);
+});
+
+test('runInstall skips node-gyp and clears source-build marker when matching prebuild loads cleanly', () => {
   let spawned = false;
+  const removed = [];
+  const marker = getSourceBuildMarkerPath('/pkg', 'linux-x64-glibc-node-137');
   const code = runInstall({
     root: '/pkg',
     targetName: 'linux-x64-glibc-node-137',
     env: {},
-    existsSync: (p) => p === '/pkg/prebuilds/linux-x64-glibc-node-137/sandbox.node',
+    existsSync: (p) => p === '/pkg/prebuilds/linux-x64-glibc-node-137/sandbox.node' || p === marker,
     requireFn: () => ({ Sandbox: function Sandbox() {} }),
+    rmSync: (p) => { removed.push(p); },
     spawnSyncFn: () => {
       spawned = true;
       return { status: 0 };
@@ -120,10 +168,13 @@ test('runInstall skips node-gyp when matching prebuild loads cleanly', () => {
   });
   assert.equal(code, 0);
   assert.equal(spawned, false);
+  assert.deepEqual(removed, [marker]);
 });
 
-test('runInstall falls back to node-gyp when prebuild is missing, unloadable, or build_from_source is set', () => {
+test('runInstall falls back to node-gyp and persists source-build marker only on successful opt-out build', () => {
   const calls = [];
+  const written = [];
+  const createdDirs = [];
   const spawnSyncFn = (cmd, args) => {
     calls.push([cmd, args]);
     return { status: 0 };
@@ -135,11 +186,14 @@ test('runInstall falls back to node-gyp when prebuild is missing, unloadable, or
     env: { npm_config_node_gyp: '/npm/node-gyp.js' },
     execPath: '/usr/bin/node',
     existsSync: (p) => p === '/npm/node-gyp.js',
+    mkdirSync: (d) => { createdDirs.push(d); },
+    writeFileSync: (p, data) => { written.push([p, data]); },
     spawnSyncFn,
     log: () => {},
     warn: () => {},
   }), 0);
   assert.deepEqual(calls[0], ['/usr/bin/node', ['/npm/node-gyp.js', 'rebuild']]);
+  assert.deepEqual(written, []);
 
   calls.length = 0;
   assert.equal(runInstall({
@@ -147,12 +201,29 @@ test('runInstall falls back to node-gyp when prebuild is missing, unloadable, or
     targetName: 'linux-x64-glibc-node-137',
     env: { npm_config_build_from_source: 'true' },
     existsSync: () => true,
+    mkdirSync: (d) => { createdDirs.push(d); },
+    writeFileSync: (p, data) => { written.push([p, data]); },
     requireFn: () => ({ Sandbox: function Sandbox() {} }),
     spawnSyncFn,
     log: () => {},
     warn: () => {},
   }), 0);
   assert.deepEqual(calls[0], ['node-gyp', ['rebuild']]);
+  assert.deepEqual(written, [[getSourceBuildMarkerPath('/pkg', 'linux-x64-glibc-node-137'), '']]);
+
+  written.length = 0;
+  assert.equal(runInstall({
+    root: '/pkg',
+    targetName: 'linux-x64-glibc-node-137',
+    env: { npm_config_build_from_source: 'true' },
+    existsSync: () => true,
+    mkdirSync: (d) => { createdDirs.push(d); },
+    writeFileSync: (p, data) => { written.push([p, data]); },
+    spawnSyncFn: () => ({ status: 2 }),
+    log: () => {},
+    warn: () => {},
+  }), 2);
+  assert.deepEqual(written, []);
 
   calls.length = 0;
   assert.equal(runInstall({
@@ -160,12 +231,15 @@ test('runInstall falls back to node-gyp when prebuild is missing, unloadable, or
     targetName: 'linux-x64-glibc-node-137',
     env: {},
     existsSync: () => true,
+    mkdirSync: (d) => { createdDirs.push(d); },
+    writeFileSync: (p, data) => { written.push([p, data]); },
     requireFn: () => { throw new Error('missing glibc symbol'); },
     spawnSyncFn,
     log: () => {},
     warn: () => {},
   }), 0);
   assert.deepEqual(calls[0], ['node-gyp', ['rebuild']]);
+  assert.deepEqual(written, []);
 });
 
 test('validatePackage enforces prebuild layout and rejects stray build or binary files', () => {

@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const packageDir = path.resolve(process.argv[2]);
 const mode = process.argv[3];
-const { getTargetName, getPrebuildPath } = require(path.join(packageDir, "scripts", "native.cjs"));
+const { getTargetName, getPrebuildPath, resolveNativeSandbox } = require(path.join(packageDir, "scripts", "native.cjs"));
 const { Sandbox } = require(packageDir);
 
 async function main() {
@@ -15,9 +15,15 @@ async function main() {
     assert.ok(fs.existsSync(prebuildPath), `Expected prebuilt addon at ${prebuildPath}`);
     assert.ok(!fs.existsSync(path.join(packageDir, "build")),
       "Expected prebuilt install to skip compiling build/");
+    const resolved = resolveNativeSandbox(packageDir);
+    assert.equal(resolved.path, prebuildPath,
+      `Expected prebuilt addon ${prebuildPath} to be selected, got ${resolved.path}`);
   } else if (mode === "--expect-source") {
     const builtPath = path.join(packageDir, "build", "Release", "sandbox.node");
     assert.ok(fs.existsSync(builtPath), `Expected source-compiled addon at ${builtPath}`);
+    const resolved = resolveNativeSandbox(packageDir);
+    assert.equal(resolved.path, builtPath,
+      `Expected source-compiled addon ${builtPath} to be selected, got ${resolved.path}`);
   } else if (mode !== undefined) {
     throw new Error(`Unknown check-installed flag: ${mode}`);
   }

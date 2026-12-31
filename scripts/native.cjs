@@ -45,13 +45,22 @@ function getPrebuildPath(root, targetName = getTargetName()) {
   return path.join(root, 'prebuilds', targetName, 'sandbox.node');
 }
 
+function getSourceBuildMarkerPath(root, targetName = getTargetName()) {
+  return path.join(root, 'build', `.source-build-${targetName}`);
+}
+
 function getAddonCandidates(root, options = {}) {
   const targetName = options.targetName ?? getTargetName(options);
-  return [
-    getPrebuildPath(root, targetName),
-    path.join(root, 'build', 'Release', 'sandbox.node'),
-    path.join(root, 'build', 'Debug', 'sandbox.node'),
-  ];
+  const existsSync = options.existsSync ?? fs.existsSync;
+  const prebuild = getPrebuildPath(root, targetName);
+  const release = path.join(root, 'build', 'Release', 'sandbox.node');
+  const debug = path.join(root, 'build', 'Debug', 'sandbox.node');
+
+  if (existsSync(getSourceBuildMarkerPath(root, targetName))) {
+    return [release, debug, prebuild];
+  }
+
+  return [prebuild, release, debug];
 }
 
 function tryLoadAddon(candidate, options = {}) {
@@ -77,7 +86,7 @@ function tryLoadAddon(candidate, options = {}) {
   }
 }
 
-function loadNativeSandbox(root, options = {}) {
+function resolveNativeSandbox(root, options = {}) {
   const targetName = options.targetName ?? getTargetName(options);
   const candidates = getAddonCandidates(root, { ...options, targetName });
   const failures = [];
@@ -85,7 +94,7 @@ function loadNativeSandbox(root, options = {}) {
   for (const candidate of candidates) {
     const result = tryLoadAddon(candidate, options);
     if (result.addon) {
-      return result.addon;
+      return { addon: result.addon, path: candidate };
     }
     if (result.error) {
       failures.push(`${candidate}: ${result.error.message}`);
@@ -98,11 +107,17 @@ function loadNativeSandbox(root, options = {}) {
   );
 }
 
+function loadNativeSandbox(root, options = {}) {
+  return resolveNativeSandbox(root, options).addon;
+}
+
 module.exports = {
   getLibc,
   getTargetName,
   getPrebuildPath,
+  getSourceBuildMarkerPath,
   getAddonCandidates,
   tryLoadAddon,
+  resolveNativeSandbox,
   loadNativeSandbox,
 };
