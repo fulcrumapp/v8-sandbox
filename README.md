@@ -23,23 +23,31 @@ npm install @fulcrumapp/v8-sandbox
 The scoped package is published to GitHub Packages and requires GitHub Packages
 authentication. It is a different package identity from the historical
 unscoped `v8-sandbox` package on npmjs.org; consumers must update their imports
-and registry configuration. Installation compiles the native addon with
-`node-gyp`, so a supported C++ toolchain, Python, and Node.js headers are required.
+and registry configuration.
+
+Published packages include prebuilt `sandbox.node` binaries under
+`prebuilds/<target>/sandbox.node` for `linux-x64-glibc`, `linux-arm64-glibc`,
+and `darwin-arm64` across Node.js 22, 24, and 26 (matching ABI
+`process.versions.modules`). On those targets, `scripts/install.cjs` skips
+compilation and runtime loading works even with `--ignore-scripts`. On
+uncovered targets (such as Alpine/musl, other platforms, or other Node.js
+ABIs), or when `npm_config_build_from_source=true` is set, installation falls
+back to compiling `binding.gyp` + `src/` with `node-gyp`, which requires a
+supported C++ toolchain, Python, and Node.js headers.
 
 ## CI and releases
 
 Pull requests, merge queue entries, and changes to `main` run a native
-build, type checking, and sandbox tests on GitHub-hosted runners. The existing
-lint command also runs as a non-blocking check until its ESLint configuration
-is fixed.
+build, prebuild staging, lint, type checking, sandbox tests, and packed
+consumer checks across `ubuntu-latest`, `ubuntu-24.04-arm`, and `macos-latest`
+on Node.js 22, 24, and 26.
 
 After main validation succeeds, a GitHub App commits the next version to
 `package.json` and creates a matching stable SemVer tag. Do not edit the root
-package version manually. A separate tag-creation workflow rebuilds and
-publishes the scoped package to GitHub Packages and creates GitHub Release
-notes. It does not publish to npmjs.org. The package contains native build
-inputs rather than runner-specific binaries, so each consumer compiles the
-addon for its own platform and Node.js version.
+package version manually. A separate tag-creation workflow builds the
+prebuilt addon matrix across those targets, bundles all `prebuilds/` entries
+alongside the native build inputs, publishes the scoped package to GitHub
+Packages, and creates GitHub Release notes. It does not publish to npmjs.org.
 
 Before enabling releases, ensure external-fork workflow approval remains
 enabled and verify the required checks, GitHub Packages access, public CI App

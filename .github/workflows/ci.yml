@@ -17,10 +17,11 @@ concurrency:
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
         node-version: ['22', '24', '26']
     env:
       COREPACK_ENABLE_AUTO_PIN: '0'
@@ -91,7 +92,12 @@ jobs:
         timeout-minutes: 3
         run: yarn test
 
+      - name: Stage prebuilt addon
+        run: node .github/scripts/stage-prebuild.cjs
+
       - name: Check package contents
+        env:
+          CHECK_CURRENT_PREBUILD: 'true'
         run: node .github/scripts/check-package.cjs
 
       - name: Install and exercise packed package
@@ -100,7 +106,13 @@ jobs:
           npm pack --ignore-scripts --json --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/npm-pack.json"
           file=$(node -e 'const p=require(process.argv[1]); if (!Array.isArray(p) || p.length !== 1 || !/^[A-Za-z0-9._-]+\.tgz$/.test(p[0].filename)) process.exit(1); console.log(p[0].filename)' "$RUNNER_TEMP/npm-pack.json")
           npm install --prefix "$RUNNER_TEMP/package-consumer" --no-package-lock --no-save --no-audit --no-fund --registry=https://registry.npmjs.org/ "$RUNNER_TEMP/$file"
-          node .github/scripts/check-installed.cjs "$RUNNER_TEMP/package-consumer/node_modules/@fulcrumapp/v8-sandbox"
+          node .github/scripts/check-installed.cjs "$RUNNER_TEMP/package-consumer/node_modules/@fulcrumapp/v8-sandbox" --expect-prebuilt
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/package-consumer-noscripts" --no-package-lock --no-save --no-audit --no-fund --registry=https://registry.npmjs.org/ "$RUNNER_TEMP/$file"
+          node .github/scripts/check-installed.cjs "$RUNNER_TEMP/package-consumer-noscripts/node_modules/@fulcrumapp/v8-sandbox" --expect-prebuilt
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ] && [ "${{ matrix.node-version }}" = "24" ]; then
+            npm_config_build_from_source=true npm install --prefix "$RUNNER_TEMP/package-consumer-source" --no-package-lock --no-save --no-audit --no-fund --registry=https://registry.npmjs.org/ "$RUNNER_TEMP/$file"
+            node .github/scripts/check-installed.cjs "$RUNNER_TEMP/package-consumer-source/node_modules/@fulcrumapp/v8-sandbox" --expect-source
+          fi
 
   build-and-test:
     if: always()

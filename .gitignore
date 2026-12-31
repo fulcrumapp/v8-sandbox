@@ -1,6 +1,7 @@
 node_modules/
 build/
 dist/
+prebuilds/
 *.tsbuildinfo
 npm-debug.log
 test.db

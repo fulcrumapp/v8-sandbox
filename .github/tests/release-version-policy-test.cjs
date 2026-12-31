@@ -56,17 +56,28 @@ test("event bases, checkout and GitHub-hosted runners are configured", () => {
     assert.ok(buildJob.includes(field), field);
   }
   assert.match(buildJob, /fetch-depth:\s*0/);
-  assert.match(buildJob, /runs-on:\s*ubuntu-latest/);
+  assert.match(buildJob, /runs-on:\s*\$\{\{\s*matrix\.os\s*\}\}/);
   assert.match(workflow, /^  tag:[\s\S]*?runs-on:\s*ubuntu-latest/m);
   assert.match(workflow, /node --test \.github\/tests\/\*\.cjs/);
   if (/^  sonar:/m.test(workflow)) assert.match(workflow, /^  sonar:[\s\S]*?runs-on:\s*ubuntu-latest/m);
 });
 
-test("all workflow jobs use GitHub-hosted Ubuntu runners", () => {
+test("all workflow jobs use allowlisted GitHub-hosted runners", () => {
+  const allowedRunners = new Set(["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]);
+  const yaml = require("js-yaml");
   for (const name of readdirSync(workflows).filter((file) => /\.ya?ml$/.test(file))) {
-    const contents = readFileSync(path.join(workflows, name), "utf8");
-    for (const line of contents.match(/^\s+runs-on:.*$/gm) || []) {
-      assert.match(line, /^\s+runs-on:\s*ubuntu-latest\s*$/, `${name}: ${line}`);
+    const config = yaml.load(readFileSync(path.join(workflows, name), "utf8"));
+    for (const [jobName, job] of Object.entries(config.jobs || {})) {
+      if (job["runs-on"] === "${{ matrix.os }}") {
+        assert.ok(Array.isArray(job.strategy?.matrix?.os) && job.strategy.matrix.os.length > 0,
+          `${name}:${jobName} must define matrix.os`);
+        for (const osName of job.strategy.matrix.os) {
+          assert.ok(allowedRunners.has(osName), `${name}:${jobName} uses disallowed runner ${osName}`);
+        }
+      } else {
+        assert.ok(allowedRunners.has(job["runs-on"]),
+          `${name}:${jobName} uses disallowed runner ${job["runs-on"]}`);
+      }
     }
   }
 });
@@ -110,7 +121,9 @@ test("only stable tags reach package publishing and release notes", () => {
   const classifier = publish.jobs["classify-tag"];
   assert.equal(classifier.if, "github.ref_type == 'tag'");
   assert.equal(classifier.outputs.is_stable, "${{ steps.classify.outputs.is_stable }}");
-  assert.equal(publish.jobs.publish.needs, "classify-tag");
+  assert.equal(publish.jobs["build-prebuilds"].needs, "classify-tag");
+  assert.equal(publish.jobs["build-prebuilds"].if, "needs.classify-tag.outputs.is_stable == 'true'");
+  assert.deepEqual(publish.jobs.publish.needs, ["classify-tag", "build-prebuilds"]);
   assert.equal(publish.jobs.publish.if, "needs.classify-tag.outputs.is_stable == 'true'");
   assert.equal(publish.jobs.release.needs, "publish");
   const dir = mkdtempSync(path.join(os.tmpdir(), "publish-tag-policy-"));
@@ -156,13 +169,22 @@ test("CI and the publisher rebuild and verify the native package", () => {
   const config = yaml.load(workflow);
   const ciSteps = config.jobs.ci.steps;
   assert.equal(ciSteps.find((step) => step.name === "Build distribution").run, "yarn clean && yarn build");
+  assert.equal(ciSteps.find((step) => step.name === "Stage prebuilt addon").run,
+    "node .github/scripts/stage-prebuild.cjs");
   assert.equal(ciSteps.find((step) => step.name === "Type check").run, "yarn typecheck");
   assert.equal(ciSteps.find((step) => step.name === "Test").run, "yarn test");
-  assert.equal(ciSteps.find((step) => step.name === "Check package contents").run,
-    "node .github/scripts/check-package.cjs");
+  const checkStep = ciSteps.find((step) => step.name === "Check package contents");
+  assert.equal(checkStep.run, "node .github/scripts/check-package.cjs");
+  assert.equal(checkStep.env?.CHECK_CURRENT_PREBUILD, "true");
   assert.match(ciSteps.find((step) => step.name === "Install and exercise packed package").run,
-    /npm install[\s\S]*node \.github\/scripts\/check-installed\.cjs/);
+    /npm install[\s\S]*node \.github\/scripts\/check-installed\.cjs[\s\S]*--expect-prebuilt/);
   const action = yaml.load(readFileSync(path.join(__dirname, "../actions/npm-publish-github/action.yml"), "utf8"));
   assert.equal(action.runs.steps.find((step) => step.name === "Build package").run,
     "yarn clean && yarn build && node .github/scripts/check-package.cjs");
+  assert.equal(action.runs.steps.find((step) => step.name === "Build package").env?.REQUIRE_PREBUILDS,
+    "${{ inputs.require-prebuilds }}");
+  const publish = yaml.load(readFileSync(path.join(workflows, "publish.yml"), "utf8"));
+  assert.ok(publish.jobs["build-prebuilds"], "publish workflow must build prebuilds");
+  assert.deepEqual(publish.jobs.publish.needs, ["classify-tag", "build-prebuilds"]);
+  assert.equal(publish.jobs.publish.steps.at(-1).with["require-prebuilds"], "true");
 });
