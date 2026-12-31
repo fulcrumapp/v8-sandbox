@@ -8,12 +8,15 @@
   "files": [
     "binding.gyp",
     "src/",
-    "dist/"
+    "dist/",
+    "scripts/",
+    "prebuilds/"
   ],
   "publishConfig": {
     "registry": "https://npm.pkg.github.com"
   },
   "scripts": {
+    "install": "node scripts/install.cjs",
     "configure": "node-gyp configure",
     "build": "node-gyp configure build && tsc",
     "build-debug": "node-gyp --debug configure build && tsc",

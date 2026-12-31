@@ -4,6 +4,10 @@ inputs:
   token:
     description: GitHub token with permission to publish this package.
     required: true
+  require-prebuilds:
+    description: Require the full matrix of prebuilt native addons before publishing.
+    required: false
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -33,6 +37,7 @@ runs:
       shell: bash
       env:
         COREPACK_ENABLE_AUTO_PIN: '0'
+        REQUIRE_PREBUILDS: ${{ inputs.require-prebuilds }}
       run: yarn clean && yarn build && node .github/scripts/check-package.cjs
     - name: Pack without lifecycle scripts
       id: pack

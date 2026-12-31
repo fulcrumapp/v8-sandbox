@@ -1,23 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 
-function loadNativeSandbox() {
-  const root = path.join(__dirname, '..', '..');
-  const candidates = [
-    path.join(root, 'build', 'Release', 'sandbox.node'),
-    path.join(root, 'build', 'Debug', 'sandbox.node'),
-  ];
+const { loadNativeSandbox } = require(path.join(__dirname, '..', '..', 'scripts', 'native.cjs'));
 
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) {
-      return require(candidate).Sandbox;
-    }
-  }
-
-  throw new Error(`Could not locate native sandbox addon in: ${candidates.join(', ')}`);
-}
-
-const NativeSandbox = loadNativeSandbox();
+const NativeSandbox = loadNativeSandbox(path.join(__dirname, '..', '..'));
 
 const RUNTIME = fs.readFileSync(path.join(__dirname, 'runtime.js')).toString();
 
